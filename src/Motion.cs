@@ -8,11 +8,13 @@ namespace HotBay
     {
         private static readonly Point[] Centers = {
             Point.Empty, new Point(800, 257), new Point(871, 491), new Point(790, 405),
-            new Point(847, 349), new Point(22, 327), new Point(884, 485), new Point(484, 494)
+            new Point(847, 349), new Point(22, 327), new Point(884, 485), new Point(484, 494),
+            new Point(740, 487)
         };
         private static readonly Point[] Radii = {
             Point.Empty, new Point(8, 5), new Point(9, 4), new Point(4, 5),
-            new Point(4, 5), new Point(2, 2), new Point(10, 4), new Point(14, 2)
+            new Point(4, 5), new Point(2, 2), new Point(10, 4), new Point(14, 2),
+            new Point(6, 3)
         };
         public readonly ActionKind Action;
         public readonly Stage Stage;

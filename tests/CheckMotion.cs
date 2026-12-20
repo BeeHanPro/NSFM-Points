@@ -16,9 +16,9 @@ namespace HotBay
         {
             var random = new Random(16);
             Rectangle bounds = new Rectangle(-1920, 36, 1920, 996);
-            for (int i = 0; i < 14000; ++i)
+            for (int i = 0; i < 16000; ++i)
             {
-                ActionKind action = (ActionKind)(i % 7 + 1);
+                ActionKind action = (ActionKind)(i % 8 + 1);
                 Point origin = new Point(random.Next(-1920, 0), random.Next(36, 1032));
                 Motion m = new Motion(action, Stage.Menu, bounds, origin, 0, random, true);
                 Require(m.Advance(0) == origin && !m.Ready(0), "origin");
@@ -40,7 +40,7 @@ namespace HotBay
                 Require(fixedPlan.Advance(0) == fixedPlan.Target && !fixedPlan.Ready(74) &&
                     fixedPlan.Ready(75) && fixedPlan.Hold == 90, "fixed mode");
             }
-            Console.WriteLine("14000 trajectories and fixed controls passed.");
+            Console.WriteLine("16000 trajectories and fixed controls passed.");
             string[] files = Directory.GetFiles("work", "verify-*.jpg");
             Array.Sort(files, StringComparer.Ordinal);
             Vision vision = new Vision(typeof(Motion).Assembly.GetManifestResourceStream("HotBay.Cues"));

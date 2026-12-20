@@ -37,6 +37,7 @@ namespace HotBay
                     using (Image image = Image.FromFile(Path.Combine("work",name+".png"))) frame.Read(image, false);
                     vision.SetFrame(frame);
                 };
+                TestQueue(vision, frame, show);
                 foreach (var kind in new[]{ActionKind.Return, ActionKind.Confirm, ActionKind.Open, ActionKind.Match})
                 {
                     string file = kind == ActionKind.Return ? "ref-12" : kind == ActionKind.Confirm ? "ref-11" :
@@ -74,6 +75,75 @@ namespace HotBay
             }
         }
 
+        static void TestQueue(Vision vision, Frame frame, Action<string> show)
+        {
+            Action<Rectangle> hide = area => {
+                for (int y = area.Top; y < area.Bottom; y++)
+                    Array.Clear(frame.Pixels, (y * Frame.Width + area.Left) * 4, area.Width * 4);
+                vision.SetFrame(frame);
+            };
+            var banner = new Rectangle(400,20,160,42);
+            var button = new Rectangle(680,460,110,49);
+            foreach (bool lostBanner in new[]{false,true})
+            {
+                var f = new Flow();
+                Func<double,ActionKind> at = t => f.Evaluate(vision,t,false);
+                show("ref-02");
+                at(0);
+                Check(at(.2)==ActionKind.Match,"initial match");
+                f.Applied(ActionKind.Match,1);
+                show("ref-03");
+                at(2); at(2.2);
+                Check(f.Stage==Stage.Waiting,"queue stage");
+                if (lostBanner) hide(banner);
+                at(5); at(5.2);
+                Check(f.Stage==(lostBanner ? Stage.Lobby : Stage.Waiting),"banner loss");
+                f.Interrupted(); // stale observations discarded by the watchdog
+                Check(at(120)==ActionKind.None && at(120.9)==ActionKind.None,"early timeout");
+                Check(at(121)==ActionKind.None && at(121.2)==ActionKind.Requeue,"timeout");
+                Check(at(121.6)==ActionKind.Requeue,"pre-click recheck");
+                f.Applied(ActionKind.Requeue,122);
+                Check(at(123)==ActionKind.None && at(151.9)==ActionKind.None,"double click");
+                Check(at(152)==ActionKind.None && at(152.2)==ActionKind.Requeue,"retry");
+                f.Applied(ActionKind.Requeue,153);
+                show("menu");
+                Check(at(154)==ActionKind.None && at(154.2)==ActionKind.Open && !f.TrackingMatch,"back to menu");
+                f.Applied(ActionKind.Open,155);
+                show("ref-02");
+                Check(at(156)==ActionKind.None && at(156.2)==ActionKind.Match,"rematch");
+                f.Applied(ActionKind.Match,157);
+                show("ref-03");
+                at(158); at(159);
+                Check(at(160)==ActionKind.None && f.MatchSeconds(160)==3 && f.Laps==0 && f.Recoveries==0,"new clock");
+            }
+            var queue = new Flow();
+            Func<double,ActionKind> step = t => queue.Evaluate(vision,t,false,30);
+            show("ref-03");
+            hide(banner);
+            step(0); step(1);
+            Check(step(120)==ActionKind.None && !queue.TrackingMatch,"idle lobby");
+            show("ref-03");
+            step(121); step(122);
+            queue.Interrupted();
+            queue.RestartMatchClock(200);
+            step(201);
+            Check(step(202)==ActionKind.None && step(229.99)==ActionKind.None,"resume");
+            hide(button);
+            Check(step(230)==ActionKind.None && step(231)==ActionKind.None,"missing button");
+            hide(banner);
+            Check(step(232)==ActionKind.None && step(233)==ActionKind.None,"unknown");
+            show("ref-03");
+            Check(step(234)==ActionKind.None && step(234.2)==ActionKind.Requeue,"custom timeout");
+            show("ref-05");
+            Check(step(234.5)==ActionKind.None,"late start during motion");
+            step(234.7);
+            Check(!queue.TrackingMatch,"cancel after start");
+            show("ref-03"); hide(banner);
+            step(300);
+            Check(step(301)==ActionKind.None,"stale recovery");
+            Console.WriteLine("PASS queue timeout with/without banner, cooldown, rematch, pause, target loss, late start");
+        }
+
         static void TestStop(Flow flow)
         {
             var output = new RunLog(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-logs"));
@@ -91,7 +161,7 @@ namespace HotBay
                 Check((int)type.GetProperty("Laps",flags).GetValue(panel,null)==1, "stopped count");
                 Check(!panel.IsHandleCreated,"unexpected native handle");
                 string log = File.ReadAllText(output.FileName);
-                Check(log.Contains("测试停止") && log.Contains(stats) && log.Contains("1.7"),"log content");
+                Check(log.Contains("测试停止") && log.Contains(stats) && log.Contains("1.8"),"log content");
                 var invalid = new RunLog(output.FileName);
                 invalid.Write("invalid directory");
                 Check(invalid.Error!=null,"unwritable log");

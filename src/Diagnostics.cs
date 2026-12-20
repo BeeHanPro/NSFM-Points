@@ -13,7 +13,7 @@ namespace HotBay
         public RunLog(string folder)
         {
             Folder = folder;
-            FileName = Path.Combine(folder, "HotBay-1.7-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".log");
+            FileName = Path.Combine(folder, "HotBay-1.8-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".log");
         }
 
         public void Write(string message)

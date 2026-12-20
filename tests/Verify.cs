@@ -40,7 +40,8 @@ namespace HotBay
             new Sample(Cue.Return, "ref-12.png", 408, 492, 173, 15),
             new Sample(Cue.Queue, "ref-03.png", 437, 27, 86, 17),
             new Sample(Cue.ZeroSpeed, "ref-05.png", 451, 476, 55, 21),
-            new Sample(Cue.ZeroSpeed, "ref-06.png", 451, 476, 55, 21)
+            new Sample(Cue.ZeroSpeed, "ref-06.png", 451, 476, 55, 21),
+            new Sample(Cue.Leisure, "ref-03.png", 702, 478, 77, 19)
         };
 
         [STAThread]

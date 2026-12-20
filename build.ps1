@@ -4,9 +4,9 @@ if (!(Test-Path -LiteralPath $compiler)) { throw 'Missing .NET Framework 4.x (64
 Push-Location $PSScriptRoot
 try {
     New-Item -ItemType Directory -Force -Path build | Out-Null
-    & $compiler /nologo /optimize+ /codepage:65001 /target:winexe /out:build\HotBayAssistant-1.7.exe /resource:src\cues.bin,HotBay.Cues src\Desktop.cs src\Motion.cs src\HotBay.cs src\Diagnostics.cs
+    & $compiler /nologo /optimize+ /codepage:65001 /target:winexe /out:build\HotBayAssistant-1.8.exe /resource:src\cues.bin,HotBay.Cues src\Desktop.cs src\Motion.cs src\HotBay.cs src\Diagnostics.cs
     if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE)" }
-    Get-Item build\HotBayAssistant-1.7.exe
+    Get-Item build\HotBayAssistant-1.8.exe
 } finally {
     Pop-Location
 }

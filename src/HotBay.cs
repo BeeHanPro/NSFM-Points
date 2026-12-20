@@ -8,9 +8,9 @@ using System.Runtime.InteropServices;
 
 namespace HotBay
 {
-    enum Cue { Menu, Tile, Panel, Match, Ready, Race, Reset, Nitro, Finish, Ranking, Confirm, Reward, Return, Queue, ZeroSpeed }
-    enum ActionKind { None, Open, Match, Throttle, Nitro, Reset, Confirm, Return }
-    enum Stage { Unknown, Menu, Panel, Waiting, Ready, Racing, Settling, Reward }
+    enum Cue { Menu, Tile, Panel, Match, Ready, Race, Reset, Nitro, Finish, Ranking, Confirm, Reward, Return, Queue, ZeroSpeed, Leisure }
+    enum ActionKind { None, Open, Match, Throttle, Nitro, Reset, Confirm, Return, Requeue }
+    enum Stage { Unknown, Menu, Panel, Waiting, Ready, Racing, Settling, Reward, Lobby }
 
     sealed class Frame : IDisposable
     {
@@ -238,6 +238,18 @@ namespace HotBay
         private double racingSince = -1;
         public Stage Stage { get; private set; }
         public int Laps { get; private set; }
+        public const int DefaultTimeout = 120;
+        private double? matchSince;
+        private double nextRecovery;
+        public int Recoveries { get; private set; }
+        public bool TrackingMatch { get { return matchSince.HasValue; } }
+        public int MatchSeconds(double now) { return (int)Math.Max(0, now - (matchSince ?? now)); }
+
+        public void RestartMatchClock(double now)
+        {
+            // Ignore time spent paused or outside the foreground game.
+            if (TrackingMatch) matchSince = now;
+        }
 
         public void Interrupted()
         {
@@ -247,13 +259,17 @@ namespace HotBay
             nitroDarkSince = -1;
         }
 
-        public ActionKind Evaluate(Vision vision, double now, bool automaticNitro)
+        public ActionKind Evaluate(Vision vision, double now, bool automaticNitro, int timeout = DefaultTimeout)
         {
             Stage observed = Observe(vision);
+            // The queue banner can disappear while the car is still in the lobby.
+            if (observed == Stage.Unknown && TrackingMatch && vision.Has(Cue.Leisure, .72))
+                observed = Stage.Lobby;
             bool sameStage = observed == previousObservation;
             previousObservation = observed;
             Stage = sameStage ? observed : Stage.Unknown;
             if (Stage != Stage.Unknown && Stage != lastKnownStage) ConfirmStage(Stage);
+            if (Stage == Stage.Waiting && !TrackingMatch) matchSince = now;
 
             if (observed != Stage.Racing)
             {
@@ -261,7 +277,7 @@ namespace HotBay
                 nitroDarkSince = -1;
             }
 
-            ActionKind intended = Identify(observed, vision, now, automaticNitro);
+            ActionKind intended = Identify(observed, vision, now, automaticNitro, timeout);
             bool sameAction = intended == candidate;
             candidate = intended;
             return sameStage && sameAction ? intended : ActionKind.None;
@@ -270,6 +286,12 @@ namespace HotBay
         private void ConfirmStage(Stage stage)
         {
             lastKnownStage = stage;
+            if (stage != Stage.Waiting && stage != Stage.Lobby)
+            {
+                matchSince = null;
+                nextRecovery = 0;
+                Recoveries = 0;
+            }
             Attempts = 0;
             RetryAt = 0;
             if (stage == Stage.Menu || stage == Stage.Panel)
@@ -293,9 +315,9 @@ namespace HotBay
             if (vision.Has(Cue.Ranking, .79) || vision.Has(Cue.Finish, .68)) return Stage.Settling;
             if (vision.Has(Cue.Race, .69)) return Stage.Racing;
             if (vision.Has(Cue.Ready, .72)) return Stage.Ready;
-            if (vision.Has(Cue.Queue, .82)) return Stage.Waiting;
             if (vision.Has(Cue.Panel, .73)) return Stage.Panel;
             if (vision.Has(Cue.Menu, .76) && vision.Has(Cue.Tile, .64)) return Stage.Menu;
+            if (vision.Has(Cue.Queue, .82)) return Stage.Waiting;
             return Stage.Unknown;
         }
 
@@ -304,7 +326,7 @@ namespace HotBay
             return observed != lastKnownStage || Attempts == 0 || now >= RetryAt;
         }
 
-        private ActionKind Identify(Stage observed, Vision vision, double now, bool automaticNitro)
+        private ActionKind Identify(Stage observed, Vision vision, double now, bool automaticNitro, int timeout)
         {
             switch (observed)
             {
@@ -315,6 +337,12 @@ namespace HotBay
                 case Stage.Panel:
                     if (CanNavigate(observed, now) && vision.Has(Cue.Match, .71) && vision.MatchEnabled)
                         return ActionKind.Match;
+                    break;
+
+                case Stage.Waiting:
+                case Stage.Lobby:
+                    if (TrackingMatch && MatchSeconds(now) >= timeout && now >= nextRecovery &&
+                        vision.Has(Cue.Leisure, .72)) return ActionKind.Requeue;
                     break;
 
                 case Stage.Ready:
@@ -363,6 +391,11 @@ namespace HotBay
                     Attempts++;
                     RetryAt = now + (Attempts == 1 ? 3 : Attempts == 2 ? 6 : Attempts == 3 ? 15 : 30);
                     if (action == ActionKind.Return) returnSent = true;
+                    if (action == ActionKind.Match) matchSince = now;
+                    break;
+                case ActionKind.Requeue:
+                    Recoveries++;
+                    nextRecovery = now + 30;
                     break;
                 case ActionKind.Throttle: throttleApplied = true; break;
                 case ActionKind.Nitro: nitroSpent = true; break;

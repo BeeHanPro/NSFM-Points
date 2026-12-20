@@ -6,8 +6,8 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
 
 namespace HotBay
 {
@@ -280,10 +280,10 @@ namespace HotBay
         private Motion pending;
         private static readonly string[] StageNames = {
             "未确认当前画面，继续等待。", "已识别休闲热湾和赛事入口。", "已识别赛事面板，检查匹配按钮。",
-            "已识别匹配中。", "已识别发车画面。", "已识别比赛画面。", "已识别结算画面。", "已识别奖励页。"
+            "已识别匹配中。", "已识别发车画面。", "已识别比赛画面。", "已识别结算画面。", "已识别奖励页。", "匹配提示消失，已识别大厅的休闲热湾按钮。"
         };
         private static readonly string[] ActionNames = {
-            "", "打开热湾淘汰赛", "开始匹配", "单击油门", "单击氮气", "卡住 2.5 秒后重置", "确认排名", "关闭奖励页"
+            "", "打开热湾淘汰赛", "开始匹配", "单击油门", "单击氮气", "卡住 2.5 秒后重置", "确认排名", "关闭奖励页", "点击休闲热湾以重新匹配"
         };
 
         private readonly Label status = new Label();
@@ -308,6 +308,7 @@ namespace HotBay
             log.Write(message + " | " + Summary);
             logStatus.Text = log.Error == null ? "运行日志已开启" : "日志写入失败  " + log.Error;
         }
+        private readonly NumericUpDown timeout = new NumericUpDown();
         private readonly CheckBox nitro = new CheckBox();
         private readonly Timer timer = new Timer();
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -328,10 +329,10 @@ namespace HotBay
         internal ControlPanel(RunLog output)
         {
             log = output;
-            Text = "热湾淘汰赛助手 1.7";
+            Text = "热湾淘汰赛助手 1.8";
             Font = new Font("Microsoft YaHei UI", 10);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(468, 318);
+            ClientSize = new Size(468, 355);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
             MaximizeBox = false;
@@ -349,18 +350,25 @@ namespace HotBay
             smooth.Bounds = new Rectangle(236, 174, 210, 27);
             smooth.Text = "自然移动与点击";
             smooth.Checked = true;
-            stats.Bounds = new Rectangle(20, 202, 426, 28);
-            logStatus.Bounds = new Rectangle(20, 231, 426, 26);
+            Label retryLabel = new Label { Text = "匹配超时（秒）", Bounds = new Rectangle(20, 211, 150, 28) };
+            timeout.Bounds = new Rectangle(170, 207, 86, 28);
+            timeout.Minimum = 30;
+            timeout.Maximum = 600;
+            timeout.Increment = 10;
+            timeout.Value = Flow.DefaultTimeout;
+            timeout.ValueChanged += delegate { Record("匹配超时调整为 " + timeout.Value + " 秒"); };
+            stats.Bounds = new Rectangle(20, 241, 426, 28);
+            logStatus.Bounds = new Rectangle(20, 268, 426, 26);
             logStatus.AutoEllipsis = true;
-            Button logs = new Button { Location = new Point(20, 268), Size = new Size(154, 32), Text = "打开日志文件夹" };
+            Button logs = new Button { Location = new Point(20, 305), Size = new Size(154, 32), Text = "打开日志文件夹" };
             logs.Click += delegate {
                 try { Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute = true }); }
                 catch (Exception e) { logStatus.Text = "无法打开日志目录  " + e.Message; }
             };
-            Button stop = new Button { Location = new Point(354, 268), Size = new Size(92, 32), Text = "停止" };
+            Button stop = new Button { Location = new Point(354, 305), Size = new Size(92, 32), Text = "停止" };
             stop.Click += delegate { StopRun("已停止（停止按钮）。按 F8 重新开始。"); };
-            Controls.AddRange(new Control[] { instruction, status, detail, nitro, stop, smooth, stats, logs, logStatus });
-            Record("助手 1.7 启动");
+            Controls.AddRange(new Control[] { instruction, status, detail, nitro, stop, smooth, stats, logs, logStatus, retryLabel, timeout });
+            Record("助手 1.8 启动");
             timer.Interval = 170;
             timer.Tick += Poll;
         }
@@ -413,7 +421,7 @@ namespace HotBay
                 session = true;
             }
             runtime.Start();
-            Record((resume ? "F8 恢复" : "F8 开始") + " 氮气=" + nitro.Checked + " 自然移动=" + smooth.Checked);
+            Record((resume ? "F8 恢复" : "F8 开始") + " 氮气=" + nitro.Checked + " 自然移动=" + smooth.Checked + " 匹配超时=" + timeout.Value + " 秒");
             nextWaitLog = clock.Elapsed.TotalSeconds + 60;
             armed = true;
             waitingForGame = true;
@@ -441,6 +449,7 @@ namespace HotBay
             }
             flow.Interrupted();
             watch.Clear();
+            flow.RestartMatchClock(clock.Elapsed.TotalSeconds);
             Record("游戏已在前台，重新识别");
             waitingForGame = false;
             return true;
@@ -554,7 +563,7 @@ namespace HotBay
                 double now = clock.Elapsed.TotalSeconds;
                 if (badLayout) { badLayout = false; Record("窗口布局已恢复"); }
                 vision.SetFrame(frame);
-                ActionKind action = flow.Evaluate(vision, now, nitro.Checked);
+                ActionKind action = flow.Evaluate(vision, now, nitro.Checked, (int)timeout.Value);
                 bool changed;
                 bool timedOut = watch.Check(flow.Stage, now, out changed);
                 if (changed) Record(StageNames[(int)flow.Stage]);
@@ -564,6 +573,9 @@ namespace HotBay
                         flow.Stage, watch.Seconds(now), flow.Stage == Stage.Waiting || flow.Stage == Stage.Racing ?
                         "继续观察" : "重新采样", vision.Score(Cue.Ranking), vision.Score(Cue.Confirm),
                         vision.Score(Cue.Reward), vision.Score(Cue.Return)));
+                    if (flow.TrackingMatch)
+                        Record(string.Format("匹配计时 {0} 秒，提示={1:F2} 休闲热湾={2:F2} 恢复次数={3}",
+                            flow.MatchSeconds(now), vision.Score(Cue.Queue), vision.Score(Cue.Leisure), flow.Recoveries));
                     if (pending == null && action == ActionKind.None && flow.Stage != Stage.Waiting && flow.Stage != Stage.Racing)
                     {
                         flow.Interrupted();
@@ -599,12 +611,22 @@ namespace HotBay
                     Point start;
                     if (!Native.GetCursorPos(out start)) { Reject(ClickResult.CursorNotAtTarget, action); return; }
                     pending = new Motion(action, flow.Stage, game.Bounds, start, clock.ElapsedMilliseconds, random, smooth.Checked);
-                    Record((flow.Attempts > 0 ? "准备重试 " : "准备 ") + ActionNames[(int)action]);
+                    if (action == ActionKind.Requeue)
+                        Record(string.Format("匹配超时 {0} 秒，第 {1} 次准备点击休闲热湾，按钮得分={2:F2}",
+                            flow.MatchSeconds(now), flow.Recoveries + 1, vision.Score(Cue.Leisure)));
+                    else Record((flow.Attempts > 0 ? "准备重试 " : "准备 ") + ActionNames[(int)action]);
                     timer.Interval = 15;
                     status.Text = "准备" + ActionNames[(int)action] + "，点击前将再次确认画面。";
                     return;
                 }
                 status.Text = StageNames[(int)flow.Stage];
+                if (flow.TrackingMatch && (flow.Stage == Stage.Waiting || flow.Stage == Stage.Lobby || flow.Stage == Stage.Unknown))
+                {
+                    int elapsed = flow.MatchSeconds(now);
+                    status.Text += elapsed < (int)timeout.Value ?
+                        " 匹配计时 " + elapsed + " / " + timeout.Value + " 秒" :
+                        (flow.Recoveries > 0 ? " 等待进入休闲热湾，30 秒后可重试。" : " 匹配超时，等待确认休闲热湾按钮。");
+                }
                 ShowClickResult(clock.Elapsed.TotalSeconds);
             }
             catch (Exception ex)
@@ -620,7 +642,7 @@ namespace HotBay
 
             string result = "已按下并松开";
             if (lastAction == ActionKind.Open || lastAction == ActionKind.Match ||
-                lastAction == ActionKind.Confirm || lastAction == ActionKind.Return)
+                lastAction == ActionKind.Confirm || lastAction == ActionKind.Return || lastAction == ActionKind.Requeue)
             {
                 result = lastActionConfirmed ? "画面已确认"
                     : (now - lastActionAt < 2.5 ? "等待画面确认" : "游戏画面尚未确认");
@@ -637,6 +659,7 @@ namespace HotBay
                 case ActionKind.Open: return stage == Stage.Panel;
                 case ActionKind.Match: return stage == Stage.Waiting || stage == Stage.Ready || stage == Stage.Racing;
                 case ActionKind.Confirm: return stage == Stage.Reward;
+                case ActionKind.Requeue:
                 case ActionKind.Return: return stage == Stage.Menu || stage == Stage.Panel;
                 default: return false;
             }
