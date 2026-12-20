@@ -1,0 +1,7 @@
+/build/
+*.log
+*.user
+*.suo
+/test-logs/
+/work/
+.vs/
